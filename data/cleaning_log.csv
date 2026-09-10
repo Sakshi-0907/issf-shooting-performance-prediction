@@ -1,9 +1,9 @@
 Rule,Removed,Remaining
-Raw extraction,0,10484
-Scope: 10m air events,0,10484
-Scope: individual entries,2471,8013
-Scope: qualification stage,3169,4844
-Completeness,257,4587
+Raw extraction,0,10454
+Scope: 10m air events,0,10454
+Scope: individual entries,2455,7999
+Scope: qualification stage,3169,4830
+Completeness,243,4587
 Arithmetic re-validation,0,4587
 Plausible total range,1,4586
 Scoring-format consistency,0,4586
