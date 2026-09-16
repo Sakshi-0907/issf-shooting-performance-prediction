@@ -1,32 +1,4 @@
-"""
-issf_analysis.py — the complete analysis in one file.
 
-    python issf_analysis.py              everything
-    python issf_analysis.py --stage 4    one stage only, using cached data
-    python issf_analysis.py --from 6     stage 6 onwards
-    python issf_analysis.py --fresh      ignore the cache and re-extract
-
-Stages 1-3 are cached to data/ on the first run, so later stages start in
-seconds rather than re-parsing 110 results books.
-
-Put the 110 ISSF results books in a folder called `Excel` beside this script
-(or anywhere below it) and run. No other files are needed.
-
-Stages
-    1  extraction      results books      -> validated records
-    2  cleaning        validated records  -> analytical dataset
-    3  features        analytical dataset -> predictors + leakage checks
-    4  H1              series-position effects
-    5  variance        smallest worthwhile change
-    6  models          Ridge / Random Forest / XGBoost
-    7  H3              does athlete history add value?
-    8  H4              permutation importance vs SHAP
-    9  figures         six PNGs written to figures/
-
-Runtime: roughly three minutes, most of it in stage 1.
-
-Requires: pandas numpy scikit-learn xgboost shap scipy openpyxl matplotlib
-"""
 
 from __future__ import annotations
 
@@ -243,8 +215,12 @@ def extract():
 
 # ------------------------------------------------------------------ 2. CLEAN
 def canonical_athlete(name):
-    """Order-insensitive key. Splitting one athlete in two attenuates history
-    effects, so the error cannot manufacture support for H3."""
+    """Order-insensitive athlete key.
+
+    Transliteration differences may split one athlete across two identifiers.
+    That would tend to weaken rather than strengthen any measured effect of
+    athlete experience; the direction of the bias is noted in Section 6.4.
+    """
     if not isinstance(name, str):
         return ""
     key = unicodedata.normalize("NFKD", name)
@@ -440,6 +416,16 @@ def evaluate(d, cols, est, scheme="grouped"):
 
 
 def models():
+    """The model set.
+
+    Hyperparameters are FIXED a priori and identical in every condition. No
+    grid search is performed anywhere in this script. The comparison in
+    stage 6 is therefore between model families rather than between
+    configurations of one family, which keeps it interpretable and removes
+    one route by which selection optimism can enter a reported result
+    (Cawley and Talbot, 2010). The values below are the ones reported in
+    Appendix C of the dissertation.
+    """
     from sklearn.dummy import DummyRegressor
     from sklearn.ensemble import RandomForestRegressor
     from sklearn.linear_model import Ridge
@@ -502,7 +488,8 @@ RIFLE, PISTOL, GREY, LIGHT = "#2b5d8a", "#a8452b", "#7a7a7a", "#d9d9d9"
 
 def fig1_series_profile(feats):
     """Mean series score by position — the H1 result."""
-    fig, axes = plt.subplots(1, 2, figsize=(9, 3.4))
+    fig, axes = plt.subplots(1, 2, figsize=(9.4, 3.4))
+    fig.subplots_adjust(wspace=0.34)
     for ax, ev, col in [(axes[0], "Air Rifle", RIFLE),
                         (axes[1], "Air Pistol", PISTOL)]:
         sub = feats[(feats.event == ev) & (feats.age_class == "Senior")]
@@ -514,7 +501,7 @@ def fig1_series_profile(feats):
         ax.scatter([x[peak]], [m.iloc[peak]], s=90, facecolor="none",
                    edgecolor="black", linewidth=1.2, zorder=5)
         ax.annotate("peak", (x[peak], m.iloc[peak]), textcoords="offset points",
-                    xytext=(4, 9), fontsize=8)
+                    xytext=(-30, -14), fontsize=8)
         ax.set_title(f"{ev}  (n = {len(sub):,} senior rounds)")
         ax.set_xlabel("series position")
         ax.set_ylabel("mean series score")
@@ -523,7 +510,7 @@ def fig1_series_profile(feats):
         ax.set_axisbelow(True)
     fig.suptitle("Series-position effects: performance peaks mid-round (H1)",
                  fontsize=11, y=1.02)
-    fig.savefig(OUT / "fig1_series_profile.png")
+    fig.savefig(OUT / "fig1_series_profile.png", bbox_inches="tight", dpi=300)
     plt.close(fig)
 
 
@@ -538,10 +525,12 @@ def fig2_series_ci(comp):
                 linewidth=2.0, solid_capstyle="round")
         ax.scatter([r["Mean difference"]], [yi], s=32, color=col, zorder=5)
 
-    ax.axvspan(0.278, 0.393, color=GREY, alpha=0.15, zorder=0)
-    ax.text(0.336, len(rows) - 0.4, "Zhao & Zhang (2025)\nrifle S5 95% CI",
-            fontsize=7, ha="center", color="#555555")
+    ax.axvspan(0.278, 0.393, color=GREY, alpha=0.15, zorder=0,
+               label="Zhao & Zhang (2025), rifle S5 95% CI")
     ax.axvline(0, color="black", linewidth=0.9)
+    ax.legend(fontsize=7, frameon=False, loc="lower right",
+              bbox_to_anchor=(1.0, -0.30))
+    ax.set_ylim(-0.8, len(rows) - 0.2)
     ax.set_yticks(y)
     ax.set_yticklabels([f"{r.Event.replace('Air ','')} {r.Series}"
                         for _, r in rows.iterrows()], fontsize=8)
@@ -549,7 +538,7 @@ def fig2_series_ci(comp):
     ax.set_title("Replication of published series-position effects")
     ax.grid(axis="x", linewidth=0.4, color=LIGHT)
     ax.set_axisbelow(True)
-    fig.savefig(OUT / "fig2_series_ci.png")
+    fig.savefig(OUT / "fig2_series_ci.png", bbox_inches="tight", dpi=300)
     plt.close(fig)
 
 
@@ -579,13 +568,14 @@ def fig3_variance(feats):
     ax.legend(fontsize=8, frameon=False)
     ax.grid(axis="y", linewidth=0.4, color=LIGHT)
     ax.set_axisbelow(True)
-    fig.savefig(OUT / "fig3_variance.png")
+    fig.savefig(OUT / "fig3_variance.png", bbox_inches="tight", dpi=300)
     plt.close(fig)
 
 
 def fig4_models(results):
     """Model MAE against the mean baseline."""
-    fig, axes = plt.subplots(1, 2, figsize=(9, 3.6))
+    fig, axes = plt.subplots(1, 2, figsize=(10.2, 3.4))
+    fig.subplots_adjust(wspace=0.40)
     for ax, ev, col in [(axes[0], "Air Rifle", RIFLE),
                         (axes[1], "Air Pistol", PISTOL)]:
         sub = results[(results.Event == ev) & (results.Scheme == "grouped")]
@@ -597,15 +587,15 @@ def fig4_models(results):
                     va="center", fontsize=8)
         ax.set_title(f"{ev} — athlete-grouped validation")
         ax.set_xlabel("mean absolute error (lower is better)")
-        ax.set_xlim(0, sub.MAE.max() * 1.22)
+        ax.set_xlim(0, sub.MAE.max() * 1.34)
         ax.grid(axis="x", linewidth=0.4, color=LIGHT)
         ax.set_axisbelow(True)
-    fig.savefig(OUT / "fig4_models.png")
+    fig.savefig(OUT / "fig4_models.png", bbox_inches="tight", dpi=300)
     plt.close(fig)
 
 
 def fig5_nested(nested):
-    """Gain from athlete history against the smallest worthwhile change."""
+    """Gain from athlete experience against the smallest worthwhile change."""
     fig, ax = plt.subplots(figsize=(8.5, 3.6))
     n = nested.copy()
     n["label"] = (n.Event.str.replace("Air ", "") + "\n"
@@ -614,24 +604,24 @@ def fig5_nested(nested):
     x = np.arange(len(n))
     ax.bar(x, n.SWC, 0.62, color=LIGHT, label="smallest worthwhile change")
     cols = ["#1f7a4d" if g > 0 else "#b03030" for g in n.Gain]
-    ax.bar(x, n.Gain, 0.62, color=cols, label="MAE gain from athlete history")
+    ax.bar(x, n.Gain, 0.62, color=cols, label="MAE gain from athlete experience")
     ax.axhline(0, color="black", linewidth=0.9)
     ax.set_xticks(x)
     ax.set_xticklabels(n.label, fontsize=6.4, linespacing=1.35)
     ax.set_ylabel("MAE improvement (points)")
     pos = int((n.Gain > 0).sum())
-    ax.set_title(f"Athlete history: positive in {pos} of {len(n)} comparisons, "
+    ax.set_title(f"Athlete experience: positive in {pos} of {len(n)} comparisons, "
                  "none reaching the SWC (H3)")
     ax.legend(fontsize=8, frameon=False, loc="upper left")
     ax.grid(axis="y", linewidth=0.4, color=LIGHT)
     ax.set_axisbelow(True)
-    fig.savefig(OUT / "fig5_nested.png")
+    fig.savefig(OUT / "fig5_nested.png", bbox_inches="tight", dpi=300)
     plt.close(fig)
 
 
 def fig6_dataset(log):
     """How the corpus was reduced to the analytical dataset."""
-    fig, ax = plt.subplots(figsize=(8, 3.6))
+    fig, ax = plt.subplots(figsize=(9.4, 3.5))
     keep = log[log.Removed > 0].copy()
     ax.barh(range(len(keep)), keep.Removed, color=PISTOL, height=0.6)
     for i, (_, r) in enumerate(keep.iterrows()):
@@ -642,12 +632,12 @@ def fig6_dataset(log):
     ax.set_yticklabels(keep.Rule, fontsize=8)
     ax.invert_yaxis()
     ax.set_xlabel("records removed")
-    ax.set_xlim(0, max(keep.Removed) * 1.45)
+    ax.set_xlim(0, max(keep.Removed) * 1.68)
     ax.set_title(f"Cleaning: {int(log.Remaining.iloc[0]):,} extracted "
                  f"→ {int(log.Remaining.iloc[-1]):,} analysed")
     ax.grid(axis="x", linewidth=0.4, color=LIGHT)
     ax.set_axisbelow(True)
-    fig.savefig(OUT / "fig6_cleaning.png")
+    fig.savefig(OUT / "fig6_cleaning.png", bbox_inches="tight", dpi=300)
     plt.close(fig)
 
 
@@ -779,7 +769,7 @@ def main(stages=range(1, 10), fresh=False):
 
     nested = None
     if 7 in stages or (9 in stages and not Path("data/nested_results.csv").exists()):
-        rule("7.  H3 — DOES ATHLETE HISTORY ADD VALUE?")
+        rule("7.  H3 — DOES ATHLETE EXPERIENCE ADD VALUE?")
         rows = []
         for ev in ["Air Rifle", "Air Pistol"]:
             sub = feats[(feats.event == ev) & (feats.prior_n >= 1)].reset_index(drop=True)
@@ -799,7 +789,7 @@ def main(stages=range(1, 10), fresh=False):
                   "none reaches the smallest worthwhile change.")
 
     if 8 in stages:
-        rule("8.  H4 — ATTRIBUTION")
+        rule("8.  RQ4 — FEATURE ATTRIBUTION")
         attribution(feats)
 
     Path("data").mkdir(exist_ok=True)
