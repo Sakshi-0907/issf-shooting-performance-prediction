@@ -547,8 +547,8 @@ def fig3_variance(feats):
     labels, between, within = [], [], []
     for ev in ["Air Rifle", "Air Pistol"]:
         sub = feats[feats.event == ev]
-        for name, s in [("all", sub),
-                        ("top 25%", sub[sub.total >= sub.total.quantile(0.75)])]:
+        for name, s in [("≥3 records", sub),
+                    ("upper quartile", sub[sub.total >= sub.total.quantile(0.75)])]:
             e = s[s.groupby("athlete_id").total.transform("size") >= 3]
             labels.append(f"{ev.replace('Air ','')}\n{name}")
             between.append(e.groupby("athlete_id").total.mean().std(ddof=1))
@@ -564,7 +564,7 @@ def fig3_variance(feats):
     ax.set_xticks(x)
     ax.set_xticklabels(labels, fontsize=8)
     ax.set_ylabel("SD of qualification total (points)")
-    ax.set_title("Restricting to the best athletes reverses the ordering")
+    ax.set_title("Restricting to the upper quartile reverses the ordering")
     ax.legend(fontsize=8, frameon=False)
     ax.grid(axis="y", linewidth=0.4, color=LIGHT)
     ax.set_axisbelow(True)
@@ -604,14 +604,16 @@ def fig5_nested(nested):
     x = np.arange(len(n))
     ax.bar(x, n.SWC, 0.62, color=LIGHT, label="smallest worthwhile change")
     cols = ["#1f7a4d" if g > 0 else "#b03030" for g in n.Gain]
-    ax.bar(x, n.Gain, 0.62, color=cols, label="MAE gain from athlete experience")
+    ax.bar(x, n.Gain, 0.62, color=cols,
+       label="MAE gain from adding athlete-experience features")
     ax.axhline(0, color="black", linewidth=0.9)
     ax.set_xticks(x)
     ax.set_xticklabels(n.label, fontsize=6.4, linespacing=1.35)
     ax.set_ylabel("MAE improvement (points)")
     pos = int((n.Gain > 0).sum())
-    ax.set_title(f"Athlete experience: positive in {pos} of {len(n)} comparisons, "
-                 "none reaching the SWC (H3)")
+    pos = int((n.Gain > 0).sum())
+    ax.set_title(f"Adding athlete-experience features: positive MAE gain in "
+             f"{pos} of {len(n)} comparisons, none reaching the SWC (H3)")
     ax.legend(fontsize=8, frameon=False, loc="upper left")
     ax.grid(axis="y", linewidth=0.4, color=LIGHT)
     ax.set_axisbelow(True)
