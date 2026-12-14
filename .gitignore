@@ -1,4 +1,3 @@
 Excel/
 *.xlsx
-data/raw_master.csv
 __pycache__/
