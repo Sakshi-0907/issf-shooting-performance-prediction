@@ -89,12 +89,32 @@ Feature attribution is examined using:
 
 Agreement between the two attribution approaches is also assessed.
 
+## How to run
+
+Requires Python 3.12.
+
+```bash
+pip install -r requirements.txt
+python issf_analysis_final.py            # full pipeline, stages 1–9
+python issf_analysis_final.py --stage 6  # re-run one stage from cached data/
+```
+
+The full run (stage 1) needs the ISSF results books (.xlsx) in a folder
+called `Excel/` beside the script. The results books are not included in
+this repository. Stages 2–9 can be re-run from the cached CSV files in `data/`.
+
+All random processes use seed 42. Hyperparameters are fixed in `models()`.
+Outputs: tables in `data/`, figures in `figures/`.
+
 ## Repository Structure
 
 ```text
 issf-shooting-performance-prediction/
 ├── README.md
+├── requirements.txt
 ├── issf_analysis_final.py
 ├── data/
 ├── figures/
 └── .gitignore
+```
+
