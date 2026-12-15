@@ -14,6 +14,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+import statsmodels.api as sm
 
 warnings.filterwarnings("ignore")
 pd.set_option("display.width", 200)
@@ -253,6 +254,7 @@ def clean(raw):
     step("Known sex recorded", df.sex.isin(["Men", "Women"]))
     df["athlete_id"] = df.athlete.map(canonical_athlete)
     step("Valid athlete identifier", df.athlete_id.str.len() >= 4)
+    df["competition"] = df.competition.str.replace(r"\(1\)$", "", regex=True)
     step("Duplicate entries", ~df.duplicated(
         subset=["athlete_id", "competition", "event", "sex", "total"], keep="first"))
 
@@ -281,8 +283,8 @@ def build_features(d):
     f["field_size"] = f.groupby(
         ["competition", "event", "sex", "age_class"]).total.transform("size")
 
-    f = f.sort_values(["athlete_id", "year", "competition"])
-    g = f.groupby("athlete_id", sort=False).total
+    f = f.sort_values(["athlete_id", "event", "year", "competition"])
+    g = f.groupby(["athlete_id", "event"], sort=False).total
     f["prior_n"] = g.cumcount()
     f["prior_mean"] = g.transform(lambda s: s.shift(1).expanding().mean())
     f["prior_sd"] = g.transform(lambda s: s.shift(1).expanding().std(ddof=1))
@@ -329,12 +331,16 @@ def series_tests(feats, quiet=False):
         sub = feats[(feats.event == ev) & (feats.age_class == "Senior")]
         for i in range(1, 6):
             diff = sub[SERIES[i]].values - sub.s1.values
-            t, p = stats.ttest_rel(sub[SERIES[i]], sub.s1)
-            se = diff.std(ddof=1) / np.sqrt(len(diff))
+            df = pd.DataFrame({"diff": diff, "athlete": sub.athlete_id.values})
+            gee = sm.GEE.from_formula("diff ~ 1", groups="athlete", data=df,
+                                      cov_struct=sm.cov_struct.Exchangeable()).fit()
+            est = gee.params["Intercept"]
+            lo, hi = gee.conf_int().loc["Intercept"]
+            p = gee.pvalues["Intercept"]
             rows.append({"Event": ev, "Series": f"S{i + 1}", "n": len(diff),
-                         "Mean difference": diff.mean(),
-                         "CI low": diff.mean() - 1.96 * se,
-                         "CI high": diff.mean() + 1.96 * se,
+                         "Mean difference": est,
+                         "CI low": lo,
+                         "CI high": hi,
                          "p": p, "Cohen d": diff.mean() / diff.std(ddof=1)})
     comp = pd.DataFrame(rows)
     if not quiet:
@@ -394,8 +400,9 @@ def splits(d, scheme):
     from sklearn.model_selection import GroupKFold
     if scheme == "grouped":
         return list(GroupKFold(n_splits=5).split(d, groups=d.athlete_id))
-    cut = d.year.quantile(0.75)
-    return [(np.where(d.year <= cut)[0], np.where(d.year > cut)[0])]
+    test_years = [y for y in sorted(d.year.unique()) if y >= 2021]
+    return [(np.where(d.year < y)[0], np.where(d.year == y)[0])
+            for y in test_years]
 
 
 def evaluate(d, cols, est, scheme="grouped"):
@@ -643,40 +650,6 @@ def fig6_dataset(log):
     plt.close(fig)
 
 
-def main():
-    d = Path("data")
-    if not (d / "features.csv").exists():
-        raise SystemExit("Run `python issf_analysis.py` first.")
-
-    feats = pd.read_csv(d / "features.csv")
-    fig1_series_profile(feats)
-    fig3_variance(feats)
-
-    from scipy import stats
-    rows = []
-    for ev in ["Air Rifle", "Air Pistol"]:
-        sub = feats[(feats.event == ev) & (feats.age_class == "Senior")]
-        for i in range(1, 6):
-            diff = sub[SERIES[i]].values - sub.s1.values
-            se = diff.std(ddof=1) / np.sqrt(len(diff))
-            rows.append({"Event": ev, "Series": f"S{i + 1}",
-                         "Mean difference": diff.mean(),
-                         "CI low": diff.mean() - 1.96 * se,
-                         "CI high": diff.mean() + 1.96 * se})
-    fig2_series_ci(pd.DataFrame(rows))
-
-    if (d / "model_results.csv").exists():
-        fig4_models(pd.read_csv(d / "model_results.csv"))
-    if (d / "nested_results.csv").exists():
-        fig5_nested(pd.read_csv(d / "nested_results.csv"))
-    if (d / "cleaning_log.csv").exists():
-        fig6_dataset(pd.read_csv(d / "cleaning_log.csv"))
-
-    print(f"figures written to {OUT.resolve()}")
-    for p in sorted(OUT.glob("*.png")):
-        print("  ", p.name)
-
-
 def draw_figures(feats, comp, results, nested_df, log):
     """Write the dissertation figures to figures/."""
     import matplotlib
@@ -817,9 +790,9 @@ if __name__ == "__main__":
 
     ap = argparse.ArgumentParser(
         description="ISSF shooting performance analysis",
-        epilog="examples:  python issf_analysis.py --stage 4"
-               "   |   python issf_analysis.py --from 6"
-               "   |   python issf_analysis.py --fresh")
+        epilog="examples:  python issf_analysis_final.py --stage 4"
+               "   |   python issf_analysis_final.py --from 6"
+               "   |   python issf_analysis_final.py --fresh")
     ap.add_argument("--stage", type=int, help="run one stage only (1-9)")
     ap.add_argument("--from", dest="start", type=int, help="run from this stage to 9")
     ap.add_argument("--fresh", action="store_true",
