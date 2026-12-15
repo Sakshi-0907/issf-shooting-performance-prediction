@@ -282,8 +282,12 @@ def build_features(d):
     f["tier"] = f.competition.map(assign_tier)
     f["field_size"] = f.groupby(
         ["competition", "event", "sex", "age_class"]).total.transform("size")
+    dates = pd.read_csv("data/competition_dates.csv")
+    dates["date"] = pd.to_datetime(dates["date"], format="%d-%m-%Y")
+    f = f.merge(dates[["competition", "date"]], on="competition", how="left")
+    assert f["date"].notna().all(), "missing competition date"
 
-    f = f.sort_values(["athlete_id", "event", "year", "competition"])
+    f = f.sort_values(["athlete_id", "event", "date", "competition"])
     g = f.groupby(["athlete_id", "event"], sort=False).total
     f["prior_n"] = g.cumcount()
     f["prior_mean"] = g.transform(lambda s: s.shift(1).expanding().mean())
