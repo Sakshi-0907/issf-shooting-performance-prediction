@@ -313,7 +313,23 @@ def assert_no_leakage(d, cols):
         if pd.api.types.is_numeric_dtype(d[c]):
             sub = d[[c, "second_half"]].dropna()
             if len(sub) > 10 and abs(sub.corr().iloc[0, 1]) > 0.999:
-                raise AssertionError(f"{c} is collinear with the target")
+                raise AssertionError(f"{c} is collinear with the target") 
+    # 4. history must come only from EARLIER dates, same event
+    for (aid, ev), grp in d.groupby(["athlete_id", "event"]):
+        for i, row in grp.iterrows():
+            earlier = grp[grp.date < row.date]
+            if len(earlier) != row.prior_n:
+                raise AssertionError(f"prior_n uses same-day or later records ({aid}, {ev})")
+            if len(earlier) and abs(earlier.total.mean() - row.prior_mean) > 1e-6:
+                raise AssertionError(f"prior_mean does not match earlier records ({aid}, {ev})")
+
+    # 5. no COMBINATION of predictors may rebuild the target
+    from sklearn.linear_model import LinearRegression
+    num = [c for c in cols if pd.api.types.is_numeric_dtype(d[c])]
+    sub = d[num + ["second_half"]].dropna()
+    r2 = LinearRegression().fit(sub[num], sub.second_half).score(sub[num], sub.second_half)
+    if r2 > 0.999:
+        raise AssertionError(f"predictors jointly rebuild the target (R2={r2:.4f})")
 
 
 # ---------------------------------------------------------------- 4-5. TESTS
